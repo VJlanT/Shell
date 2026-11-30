@@ -1,8 +1,8 @@
 # Lesson 04 — Builtins: `cd` and `exit`
 
-> ← [[03-running-a-program|Lesson 03]] · [[README|Course index]] · [[05-exit-status-and-errors|Lesson 05]] →
+> ← [Lesson 03](03-running-a-program.md) · [Course index](../README.md) · [Lesson 05](05-exit-status-and-errors.md) →
 
-## Direct answer
+## Quick resume
 
 Some commands **cannot** be run by `fork` + `execvp`, because they must change **the shell itself**:
 
@@ -45,19 +45,19 @@ Try your shell with `cd /tmp`. It works without error (a `cd` program may exist 
     │ fork()
     ├────────────────────────────┐
     ▼                            ▼
- shell (PID 100)             child (PID 101, cwd = /home/you/shell)
+ shell (PID 100)             child (PID 101, pwd = /home/you/shell)
     │                            │ execvp("cd", ...)
     │                            ▼
     │                         cd (PID 101)
-    │                            │ chdir("/tmp")  → cwd of PID 101 = /tmp
+    │                            │ chdir("/tmp")  → pwd of PID 101 = /tmp
     │                            │ ends
     │ waitpid(101)               ✗  the process, and its directory, are gone
     ◄────────────────────────────┘
     │
- shell (PID 100, cwd = /home/you/shell)    ← unchanged
+ shell (PID 100, pwd = /home/you/shell)    ← unchanged
 ```
 
-The reason: **the current directory belongs to a process**, like its memory or its open files. A child gets a **copy** of it (you saw in [[03-running-a-program|lesson 03]] that `fork` copies). Changing the copy does not touch the parent's.
+The reason: **the current directory belongs to a process**, like its memory or its open files. A child gets a **copy** of it (you saw in [lesson 03](03-running-a-program.md) that `fork` copies). Changing the copy does not touch the parent's.
 
 > A process can only change **its own** state. It cannot change its parent's.
 
@@ -69,12 +69,12 @@ Any command that must change the shell's own state is therefore built **into** t
 
 A builtin is a command that the shell executes **by itself**, with a normal C function call, and **without** `fork`.
 
-| | External command (`ls`) | Builtin (`cd`) |
-|---|---|---|
-| Where is the code? | a separate program on disk, found in `$PATH` | a function **in your shell** |
-| New process? | yes (`fork` + `exec`) | **no** |
-| Can change the shell's state? | no | **yes** |
-| Speed | slower (creates a process) | instant |
+|                               | External command (`ls`)                      | Builtin (`cd`)               |
+| ----------------------------- | -------------------------------------------- | ---------------------------- |
+| Where is the code?            | a separate program on disk, found in `$PATH` | a function **in your shell** |
+| New process?                  | yes (`fork` + `exec`)                        | **no**                       |
+| Can change the shell's state? | no                                           | **yes**                      |
+| Speed                         | slower (creates a process)                   | instant                      |
 
 The decision is made for **each line**, right after splitting:
 
@@ -286,13 +286,13 @@ Temporarily comment out your `cd` builtin and try `cd /tmp` then `pwd`. You shou
 
 ## Related notes
 
-- [[03-running-a-program]]: `fork` copies the child's state, which is why a child's `chdir` is lost.
-- [[02-splitting-a-line]]: why `words[1]` is `NULL` when there is no argument.
-- [[00-setup-and-mental-model]]: the shell as a process that manages other processes.
-- [[memory_&_c]]: freeing `words` and `line` on every exit path.
+- [03-running-a-program](03-running-a-program.md): `fork` copies the child's state, which is why a child's `chdir` is lost.
+- [02-splitting-a-line](02-splitting-a-line.md): why `words[1]` is `NULL` when there is no argument.
+- [00-setup-and-mental-model](00-setup-and-mental-model.md): the shell as a process that manages other processes.
+- memory & c: freeing `words` and `line` on every exit path.
 
 ---
 
 ## What's next
 
-In **[[05-exit-status-and-errors|Lesson 05]]** you learn how a program tells the shell whether it succeeded: the **exit status**. You read it with `WEXITSTATUS`, store it for `$?`, make `exit 3` return 3, and report errors in a consistent way with `perror`.
+In **[Lesson 05](05-exit-status-and-errors.md)** you learn how a program tells the shell whether it succeeded: the **exit status**. You read it with `WEXITSTATUS`, store it for `$?`, make `exit 3` return 3, and report errors in a consistent way with `perror`.

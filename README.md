@@ -12,7 +12,7 @@ You do **not** need to know anything about processes, system calls or file descr
 
 ## How the course works
 
-- Every lesson starts with a **direct answer** to one question.
+- Every lesson starts with a **quick resume** that answers one question.
 - Every lesson uses **one running example**: the command `ls -l /tmp`.
 - Every lesson ends with **an exercise where you write the code**, plus questions to check your understanding.
 - Code snippets in the lessons are short and only illustrate an idea. Writing the actual shell is your job.
@@ -31,18 +31,17 @@ You do **not** need to know anything about processes, system calls or file descr
 
 | # | Lesson | You build | Key concept |
 |---|---|---|---|
-| 00 | [[00-setup-and-mental-model\|Setup & mental model]] | a compiled `hello.c` | what a shell, a process and a system call are |
-| 01 | [[01-the-read-loop\|The read loop]] | a prompt that echoes your input | `stdin`, `getline`, dynamic memory |
-| 02 | [[02-splitting-a-line\|Splitting a line]] | `"ls -l /tmp"` → `["ls","-l","/tmp",NULL]` | arrays of pointers, `argv` |
-| 03 | [[03-running-a-program\|Running a program]] | your shell launches `ls` | `fork`, `execvp`, `waitpid` |
-| 04 | [[04-builtins\|Builtins]] | `cd` and `exit` | why `cd` cannot be an external program |
-| 05 | Exit status & errors | `$?` and error messages | `status`, `perror`, `WEXITSTATUS` |
-| 06 | Redirections | `>`, `>>`, `<` | file descriptors, `open`, `dup2` |
-| 07 | Pipes | `ls \| wc -l` | `pipe`, closing fds, two children |
-| 08 | Signals *(optional)* | Ctrl-C that does not kill your shell | `sigaction` |
-| 09 | Quotes & variables *(optional)* | `"a b"`, `$HOME` | a real parser |
+| 00 | [Setup & mental model](lessons/00-setup-and-mental-model.md) | a compiled `hello.c` | what a shell, a process and a system call are |
+| 01 | [The read loop](lessons/01-the-read-loop.md) | a prompt that echoes your input | `stdin`, `getline`, dynamic memory |
+| 02 | [Splitting a line](lessons/02-splitting-a-line.md) | `"ls -l /tmp"` → `["ls","-l","/tmp",NULL]` | arrays of pointers, `argv` |
+| 03 | [Running a program](lessons/03-running-a-program.md) | your shell launches `ls` | `fork`, `execvp`, `waitpid` |
+| 04 | [Builtins](lessons/04-builtins.md) | `cd` and `exit` | why `cd` cannot be an external program |
+| 05 | [Exit status & errors](lessons/05-exit-status-and-errors.md) | `$?` and error messages | `status`, `perror`, `WEXITSTATUS` |
+| 06 | [Redirections](lessons/06-redirections.md) | `>`, `>>`, `<` | file descriptors, `open`, `dup2` |
+| 07 | [Pipes](lessons/07-pipes.md) | `ls \| wc -l` | `pipe`, closing fds, two children |
+| 08 | [Signals](lessons/08-signals.md) *(optional)* | Ctrl-C that does not kill your shell | `sigaction` |
+| 09 | [Quotes & variables](lessons/09-quotes-and-variables.md) *(optional)* | `"a b"`, `$HOME` | a real parser |
 
-*Lessons without a link are not written yet. Links are Obsidian wikilinks (`\|` is the alias separator inside tables).*
 
 ## Conventions
 
@@ -54,11 +53,13 @@ You do **not** need to know anything about processes, system calls or file descr
 ## Project layout
 
 ```
-shell-course/
+Shell/
 ├── README.md
-└── lessons/
-    ├── 00-setup-and-mental-model.md
-    └── ...
+├── Makefile
+├── lessons/
+│   ├── 00-setup-and-mental-model.md
+│   └── ...
+└── src/          (your shell code)
 ```
 
 Your own shell code lives **outside** this repository (or in your own fork), so the course stays reusable by everyone.

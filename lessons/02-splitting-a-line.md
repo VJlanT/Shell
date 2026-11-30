@@ -1,8 +1,8 @@
 # Lesson 02 — Splitting a line
 
-> ← [[01-the-read-loop|Lesson 01]] · [[README|Course index]] · [[03-running-a-program|Lesson 03]] →
+> ← [Lesson 01](01-the-read-loop.md) · [Course index](../README.md) · [Lesson 03](03-running-a-program.md) →
 
-## Direct answer
+## Quick resume
 
 To run `ls -l /tmp`, the system needs **three separate words**, not one string. So your shell must turn `"ls -l /tmp\n"` into an **array of pointers to words, ending with `NULL`**: the exact shape of `argv` in `main`.
 
@@ -18,7 +18,7 @@ You type:
 ls -l /tmp⏎
 ```
 
-[[01-the-read-loop|Lesson 01]] gave you the string `"ls -l /tmp\n"` in `line`. The goal of this lesson:
+[Lesson 01](01-the-read-loop.md) gave you the string `"ls -l /tmp\n"` in `line`. The goal of this lesson:
 
 ```
  "ls -l /tmp\n"     ──►     ["ls", "-l", "/tmp", NULL]
@@ -49,7 +49,7 @@ Three rules to remember:
 - For 3 words you need **4 slots** (`count + 1`).
 - An **empty line** gives an array containing only `NULL`. Your shell must then do nothing and show the prompt again.
 
-💡 If `char **` still feels foggy, the pointer-to-pointer idea is explained with boxes in [[linked_lists|linked lists]] (§5, "Le pointeur de pointeur") and ownership rules ("who frees what?") in [[memory_&_c#8. Les pièges (check-list avant de rendre)|memory and C §8]].
+💡 If `char **` still feels foggy, the pointer-to-pointer idea is explained with boxes in linked lists (§5, "Le pointeur de pointeur") and ownership rules ("who frees what?") in memory and C §8.
 
 ---
 
@@ -69,7 +69,7 @@ Separators for now: **space, tab and newline** (`' '`, `'\t'`, `'\n'`).
 | `\n` (empty line) | *(none)* |
 | `␠␠␠\n` (only spaces) | *(none)* |
 
-⚠️ Notice the `\n`. It is the last character `getline` gave you (question 2 of [[01-the-read-loop|lesson 01]]). If it is not a separator, your last word becomes `"/tmp\n"` and `ls` looks for a directory with a newline in its name.
+⚠️ Notice the `\n`. It is the last character `getline` gave you (question 2 of [lesson 01](01-the-read-loop.md)). If it is not a separator, your last word becomes `"/tmp\n"` and `ls` looks for a directory with a newline in its name.
 
 ---
 
@@ -233,13 +233,13 @@ Type several lines (including an empty one), then Ctrl-D. You want `All heap blo
 
 ## Related notes
 
-- [[01-the-read-loop]]: where `line` comes from and why `getline` reuses its buffer.
-- [[linked_lists]]: pointer-to-pointer, the same idea as `char **`.
-- [[memory_&_c]]: stack, heap and "who frees what?".
-- [[push_swap#2. Le parsing|push_swap parsing]]: the same problem, splitting `"3 2 1"` with `ft_split`.
+- [01-the-read-loop](01-the-read-loop.md): where `line` comes from and why `getline` reuses its buffer.
+- linked lists: pointer-to-pointer, the same idea as `char **`.
+- memory & c: stack, heap and "who frees what?".
+- push_swap parsing: the same problem, splitting `"3 2 1"` with `ft_split`.
 
 ---
 
 ## What's next
 
-In **[[03-running-a-program|Lesson 03]]** you give this array to `execvp` and your shell finally launches `ls`. You will meet `fork`, `execvp` and `waitpid`.
+In **[Lesson 03](03-running-a-program.md)** you give this array to `execvp` and your shell finally launches `ls`. You will meet `fork`, `execvp` and `waitpid`.

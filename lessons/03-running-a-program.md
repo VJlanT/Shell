@@ -1,8 +1,8 @@
 # Lesson 03 — Running a program
 
-> ← [[02-splitting-a-line|Lesson 02]] · [[README|Course index]] · [[04-builtins|Lesson 04]] →
+> ← [Lesson 02](02-splitting-a-line.md) · [Course index](../README.md) · [Lesson 04](04-builtins.md) →
 
-## Direct answer
+## Quick resume
 
 To run `ls -l /tmp`, your shell does three things with three system calls:
 
@@ -22,7 +22,7 @@ You type:
 ls -l /tmp⏎
 ```
 
-[[02-splitting-a-line|Lesson 02]] gave you:
+[Lesson 02](02-splitting-a-line.md) gave you:
 
 ```
  words ──► ["ls", "-l", "/tmp", NULL]
@@ -34,7 +34,7 @@ The goal of this lesson: turn this array into a **running process**.
 
 ## 1. Why two steps (`fork` then `exec`)?
 
-You saw the reason in [[00-setup-and-mental-model|lesson 00]]: if the shell turned itself into `ls`, the shell would **disappear** when `ls` ends. So Unix separates two ideas:
+You saw the reason in [lesson 00](00-setup-and-mental-model.md): if the shell turned itself into `ls`, the shell would **disappear** when `ls` ends. So Unix separates two ideas:
 
 | Call | What it does | What it does **not** do |
 |---|---|---|
@@ -292,12 +292,12 @@ Run several commands, then Ctrl-D. You want no leak in the shell. While your she
 
 ## Related notes
 
-- [[02-splitting-a-line]]: where the `words` array and its final `NULL` come from.
-- [[00-setup-and-mental-model]]: why the shell copies itself before running a program.
-- [[memory_&_c]]: why the child's memory is a copy and not shared.
+- [02-splitting-a-line](02-splitting-a-line.md): where the `words` array and its final `NULL` come from.
+- [00-setup-and-mental-model](00-setup-and-mental-model.md): why the shell copies itself before running a program.
+- memory & c: why the child's memory is a copy and not shared.
 
 ---
 
 ## What's next
 
-In **[[04-builtins|Lesson 04]]** you meet commands that **cannot** work with `fork` + `execvp`: `cd` and `exit`. You will see why `cd` must run **inside** the shell process, and how your shell recognises such commands before launching anything.
+In **[Lesson 04](04-builtins.md)** you meet commands that **cannot** work with `fork` + `execvp`: `cd` and `exit`. You will see why `cd` must run **inside** the shell process, and how your shell recognises such commands before launching anything.
