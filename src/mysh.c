@@ -6,6 +6,7 @@ int	main(void)
 	size_t	cap = 0;
 	ssize_t	n;
 	char	**words = NULL;
+	int	stop;
 
 	while (1)
 	{
@@ -17,8 +18,10 @@ int	main(void)
 		words = split_line(line);
 		if (!words)
 			break ;
-		run_command(words);
+		stop = run_command(words);
 		free(words);
+		if (stop > 0)
+			break ;
 	}
 	free(line);
 	return (0);

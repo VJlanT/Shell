@@ -6,8 +6,9 @@
 # include <stdlib.h>
 # include <unistd.h>
 # include <sys/wait.h>
+# include <string.h>
 
 char	**split_line(char *line);
-void	run_command(char **words);
+int	run_command(char **words);
 
 #endif

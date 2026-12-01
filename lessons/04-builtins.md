@@ -109,12 +109,12 @@ Typical reasons for failure: the directory does not exist (`ENOENT`), is not a d
 
 ### What `cd` must handle
 
-| Input | Expected behaviour |
-|---|---|
-| `cd /tmp` | go to `/tmp` |
-| `cd` (no argument) | go to the **home directory**: read it with `getenv("HOME")` |
-| `cd nosuchdir` | print an error with `perror`, **stay** where you are, keep running |
-| `cd a b` (too many arguments) | print an error such as `cd: too many arguments`, do nothing |
+| Input                         | Expected behaviour                                                 |
+| ----------------------------- | ------------------------------------------------------------------ |
+| `cd /tmp`                     | go to `/tmp`                                                       |
+| `cd` (no argument)            | go to the **home directory**: read it with `getenv("HOME")`        |
+| `cd nosuchdir`                | print an error with `perror`, **stay** where you are, keep running |
+| `cd a b` (too many arguments) | print an error such as `cd: too many arguments`, do nothing        |
 
 `words[1]` is the argument. Because `words` ends with `NULL` (lesson 02), `words[1] == NULL` means "no argument". **Test `words[1]` before reading `words[2]`**: reading past the `NULL` is undefined behaviour.
 
