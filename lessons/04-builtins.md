@@ -1,298 +1,271 @@
-# Lesson 04 — Builtins: `cd` and `exit`
+# Lesson 04 — Builtins and exit status
 
-> ← [Lesson 03](03-running-a-program.md) · [Course index](../README.md) · [Lesson 05](05-exit-status-and-errors.md) →
+> ← [Running a program](03-running-a-program.md) · [Course index](../README.md) · [Redirections](05-redirections.md) →
 
-## Quick resume
 
-Some commands **cannot** be run by `fork` + `execvp`, because they must change **the shell itself**:
+## Why `cd` can't be a program
 
-- **`cd`** changes the *current directory of a process*. If a child did it, only the child's directory would change, and the child ends right after.
-- **`exit`** ends the shell. A child cannot end its parent.
+The current directory belongs to each process. A child can change its own
+directory, but never its parent's. So even if a `cd` program existed (some
+systems do ship one, at `/usr/bin/cd`), running it would go like this: fork a
+child, the child changes *its* directory, the child exits, and the shell is
+still where it was.
 
-So the shell recognises these words **before** it forks, and runs them **inside its own process**. Such a command is a **builtin**.
+The only way to change the shell's directory is to call `chdir` inside the
+shell process itself, without forking. Commands that run inside the shell like
+this are called *builtins*. `exit` is one too: it has to stop the shell's own
+loop.
 
-By the end of this lesson, `cd /tmp` followed by `pwd` prints `/tmp`, and `exit` closes your shell.
+## Shell state
 
----
-
-## Running example
-
-You type, one line after the other:
-
-```
-cd /tmp⏎
-pwd⏎
-```
-
-With only lesson 03, the result is:
-
-```
-> cd /tmp
-> pwd
-/home/you/shell        ← not /tmp!
-```
-
-The goal of this lesson: understand **why**, and fix it.
-
----
-
-## 1. Why `cd` fails as an external program
-
-Try your shell with `cd /tmp`. It works without error (a `cd` program may exist on your system), yet nothing changes. Follow what happens:
-
-```
- shell (PID 100, cwd = /home/you/shell)
-    │ fork()
-    ├────────────────────────────┐
-    ▼                            ▼
- shell (PID 100)             child (PID 101, pwd = /home/you/shell)
-    │                            │ execvp("cd", ...)
-    │                            ▼
-    │                         cd (PID 101)
-    │                            │ chdir("/tmp")  → pwd of PID 101 = /tmp
-    │                            │ ends
-    │ waitpid(101)               ✗  the process, and its directory, are gone
-    ◄────────────────────────────┘
-    │
- shell (PID 100, pwd = /home/you/shell)    ← unchanged
-```
-
-The reason: **the current directory belongs to a process**, like its memory or its open files. A child gets a **copy** of it (you saw in [lesson 03](03-running-a-program.md) that `fork` copies). Changing the copy does not touch the parent's.
-
-> A process can only change **its own** state. It cannot change its parent's.
-
-Any command that must change the shell's own state is therefore built **into** the shell.
-
----
-
-## 2. What is a builtin?
-
-A builtin is a command that the shell executes **by itself**, with a normal C function call, and **without** `fork`.
-
-|                               | External command (`ls`)                      | Builtin (`cd`)               |
-| ----------------------------- | -------------------------------------------- | ---------------------------- |
-| Where is the code?            | a separate program on disk, found in `$PATH` | a function **in your shell** |
-| New process?                  | yes (`fork` + `exec`)                        | **no**                       |
-| Can change the shell's state? | no                                           | **yes**                      |
-| Speed                         | slower (creates a process)                   | instant                      |
-
-The decision is made for **each line**, right after splitting:
-
-```
- words = ["cd", "/tmp", NULL]
-            │
-            ▼
-   is words[0] one of my builtins?
-        │                    │
-       yes                   no
-        │                    │
-   call my function     fork + execvp   (lesson 03)
-   in the shell itself
-```
-
-💡 Check how your own system sees them: in a real shell, `type cd` says *"cd is a shell builtin"*, and `type ls` says *"ls is /usr/bin/ls"*.
-
----
-
-## 3. `chdir()`: the system call behind `cd`
+Builtins need to change things in the shell: `exit` must stop the loop. And
+as we'll see below, the shell needs to remember the status of the last
+command. We keep both in a struct that we pass to the code that needs it,
+instead of using global variables:
 
 ```c
-int chdir(const char *path);
+// shell.h
+#ifndef SHELL_H
+#define SHELL_H
+
+typedef struct {
+    int last_status;
+    int should_exit;
+} sh_state;
+
+typedef int (*sh_builtin_fn)(sh_state *sh, char **argv);
+
+char **sh_split_line(char *line);
+sh_builtin_fn sh_find_builtin(const char *name);
+int sh_execute(sh_state *sh, char **argv);
+
+#endif
 ```
 
-| Returns | Meaning |
-|---|---|
-| `0` | success: the **calling process** is now in `path` |
-| `-1` | failure: the directory is unchanged and `errno` says why |
+`sh_builtin_fn` is a pointer to a function that takes the state and the
+words, and returns an exit status. Every builtin has this shape.
 
-Typical reasons for failure: the directory does not exist (`ENOENT`), is not a directory (`ENOTDIR`), or you may not enter it (`EACCES`). `perror` turns `errno` into text.
+## The builtins
 
-### What `cd` must handle
+`cd` with no argument goes to `$HOME`, as in other shells. If `chdir` fails,
+we print why and return status 1, and the shell keeps running in the same
+directory.
 
-| Input                         | Expected behaviour                                                 |
-| ----------------------------- | ------------------------------------------------------------------ |
-| `cd /tmp`                     | go to `/tmp`                                                       |
-| `cd` (no argument)            | go to the **home directory**: read it with `getenv("HOME")`        |
-| `cd nosuchdir`                | print an error with `perror`, **stay** where you are, keep running |
-| `cd a b` (too many arguments) | print an error such as `cd: too many arguments`, do nothing        |
+`exit` sets the flag and returns the status the shell should exit with: the
+number given as argument, or the last status if there is none. Exit statuses
+are a single byte, so we keep the low 8 bits, as other shells do.
 
-`words[1]` is the argument. Because `words` ends with `NULL` (lesson 02), `words[1] == NULL` means "no argument". **Test `words[1]` before reading `words[2]`**: reading past the `NULL` is undefined behaviour.
+We keep the builtins in a table. Adding a builtin later is one function plus
+one line in the table.
 
-⚠️ `getenv("HOME")` can return `NULL` (variable not set). Check it before passing it to `chdir`.
+```c
+// builtins.c
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <unistd.h>
 
-💡 `getenv` returns a pointer into the environment. You do **not** `free` it, and you should not modify it.
+#include "shell.h"
 
----
+static int builtin_cd(sh_state *sh, char **argv) {
+    (void)sh;
+    const char *dir = argv[1];
+    if (dir == NULL) {
+        dir = getenv("HOME");
+        if (dir == NULL) {
+            fprintf(stderr, "cd: HOME not set\n");
+            return 1;
+        }
+    } else if (argv[2] != NULL) {
+        fprintf(stderr, "cd: too many arguments\n");
+        return 1;
+    }
+    if (chdir(dir) < 0) {
+        fprintf(stderr, "cd: %s: %s\n", dir, strerror(errno));
+        return 1;
+    }
+    return 0;
+}
 
-## 4. `exit`: ending the loop cleanly
+static int builtin_exit(sh_state *sh, char **argv) {
+    sh->should_exit = 1;
+    if (argv[1] == NULL) {
+        return sh->last_status;
+    }
+    return atoi(argv[1]) & 0xff;
+}
 
-`exit` has a different difficulty. You *could* call `exit(0)` right inside the builtin, but look at your loop:
+static const struct {
+    const char *name;
+    sh_builtin_fn fn;
+} builtins[] = {
+    {"cd", builtin_cd},
+    {"exit", builtin_exit},
+};
 
-```
- loop:
-   print prompt
-   line  = getline(...)      ← allocated by getline, freed after the loop
-   words = split_line(line)  ← allocated every line, freed at the end of each turn
-   run the command
-   free(words)
-```
-
-If the builtin calls `exit(0)` in the middle, then at that moment `line` and `words` are still allocated. The OS reclaims everything when the process ends, but **`valgrind` reports it as a leak**, and in a bigger shell (open files, saved history) skipping cleanup causes real bugs.
-
-The clean approach: the builtin **does not exit by itself**. It **tells the loop to stop**, and the loop exits normally through the cleanup code at the bottom.
-
-```
- run the command ──► builtin "exit" ──► returns a signal "please stop"
-                                              │
- loop sees the signal ─► break ─► free(words), free(line) ─► return
-```
-
-You have two common ways to send that signal:
-
-| Option | How | Good | Bad |
-|---|---|---|---|
-| **Return value** | the builtin handler returns a number meaning "stop" | simple, no global state | every caller must pass the value up |
-| **Global flag** | a global `int` the builtin sets and the loop checks | easy to wire | global state; harder to test; breaks if you later run builtins in children (lesson 07) |
-
-**Why the return value here:** it keeps all state visible in function signatures, and the loop remains the only place that decides to stop.
-
-**When to change:** if many functions deep in the call chain need to request a stop (for instance a parser that detects fatal errors), a flag, or `longjmp`, can be simpler than threading a return value through every level.
-
----
-
-## 5. Where the check goes
-
-You have two natural places for the builtin test:
-
-```
- Option A: in main                     Option B: inside run_command
- ─────────────────────────────         ─────────────────────────────
- words = split_line(line)              words = split_line(line)
- if builtin → handle, continue         run_command(words)
- else       → run_command(words)         └─ if builtin → handle, return
-                                          └─ else fork + exec
-```
-
-| | A: in `main` | B: in `run_command` |
-|---|---|---|
-| `main` stays readable | no, it grows | **yes** |
-| One function = "run one command" | no | **yes** |
-| How to tell `main` about `exit` | directly | return value |
-
-**Why B here:** `run_command` becomes the single entry for "do what this line says", and `main` keeps its three-line loop. In lesson 07, pipelines will need exactly this shape.
-
-**When to change:** a very small shell with only `exit` could keep the test in `main`.
-
-Whichever you pick, the builtin test must happen **before** `fork`.
-
----
-
-## 6. Complexity and structure
-
-For two builtins, a pair of `strcmp` calls is perfectly fine. With `n` builtins, finding the right one costs **O(n)** string comparisons per line, which is nothing next to the cost of reading a line.
-
-If you add many builtins later (`echo`, `pwd`, `export`, `unset`, `env`), a **table** keeps the code tidy:
-
-```
- name      handler
- ──────    ─────────────
- "cd"      builtin_cd
- "exit"    builtin_exit
- "pwd"     builtin_pwd     ← later
+sh_builtin_fn sh_find_builtin(const char *name) {
+    size_t count = sizeof(builtins) / sizeof(builtins[0]);
+    for (size_t i = 0; i < count; i++) {
+        if (strcmp(name, builtins[i].name) == 0) {
+            return builtins[i].fn;
+        }
+    }
+    return NULL;
+}
 ```
 
-Loop over the table, compare `words[0]` with `name`, call `handler`. You don't need this yet. Two `if` tests are simpler. Move to a table when adding a builtin means copying a block of code.
+`(void)sh;` tells the compiler that `cd` doesn't use its `sh` parameter on
+purpose. Without it, `-Wextra` warns about an unused parameter.
 
----
+## Exit status
 
-## 7. Pitfalls
+Every process ends with a number between 0 and 255: its *exit status*. 0 means
+success, anything else means failure. Scripts depend on it (`make && ./mysh`
+only runs `./mysh` if `make` returned 0), and other shells show it with
+`echo $?`.
 
-- ⚠️ **Never `fork` for a builtin.** If you do, `cd` is back to lesson 03's bug.
-- ⚠️ **Compare the whole word.** Use `strcmp(words[0], "cd") == 0`. `strncmp(words[0], "cd", 2)` would also match `cdrecord`.
-- ⚠️ **Do not forget `<string.h>`** for `strcmp`.
-- ⚠️ **Do not read `words[2]` before checking `words[1]`.** The array ends at the first `NULL`.
-- ⚠️ **A failed `cd` must not stop the shell.** Print the error and carry on.
-- ⚠️ **Do not call `exit()` from inside the builtin** unless you have freed `words` and `line` first. The cleaner option is the signal back to the loop (section 4).
-- ⚠️ **Do not free `words` twice.** If the builtin returns "stop", the loop still has to free `words` once, not zero times and not twice. Trace it on paper.
-- 💡 After `chdir`, `pwd` (an external program) prints the new directory. It reads the directory of **its own process**, which it inherited from your shell. That is the proof that your `cd` worked.
-- 💡 Without a prompt showing the directory, you can't see where you are. A nice bonus: print `getcwd()` in the prompt.
+The `wstatus` that `waitpid` fills in is not the exit status itself. It packs
+several facts into one `int`, and we read them with macros:
 
----
+| Macro                  | Meaning                                         |
+| ---------------------- | ----------------------------------------------- |
+| `WIFEXITED(ws)`        | the child ended normally, by `exit` or `return` |
+| `WEXITSTATUS(ws)`      | its exit status (only valid if `WIFEXITED`)     |
+| `WIFSIGNALED(ws)`      | the child was killed by a signal                |
+| `WTERMSIG(ws)`         | which signal                                    |
 
-## 8. Exercise
+Shells follow a convention for the cases where the program didn't choose its
+own status:
 
-Extend your shell with two builtins, `cd` and `exit`.
+| Status    | Meaning                                                   |
+| --------- | --------------------------------------------------------- |
+| `126`     | the command was found but could not be executed           |
+| `127`     | the command was not found                                 |
+| `128 + n` | killed by signal `n`: 130 for Ctrl-C, 139 for a segfault  |
 
-1. In `run_command` (or `main`, your choice, see section 5), **before** `fork`, test whether `words[0]` is `cd` or `exit`.
-2. `cd`:
-   - with one argument: `chdir` to it;
-   - with no argument: `chdir` to `$HOME` (handle an unset `HOME`);
-   - with two or more arguments: print an error, do nothing;
-   - if `chdir` fails: `perror`, and keep running.
-3. `exit`: the shell stops **through the normal loop exit**, so that `words` and `line` are freed. `exit` takes no argument for now (lesson 05 adds the exit status).
-4. Every other command still goes through `fork` + `execvp`.
-5. Update `shell.h` if you add or change prototypes.
-6. No memory leak, including when the shell ends with `exit`.
+When `execvp` fails, `errno` tells us why: `ENOENT` means not found. But
+`errno` only describes the last failed call, and `fprintf` may change it. So
+we save it in a local variable right after `execvp`, before printing anything.
 
-💡 Decide first, on paper: what does `run_command` return, and what does `main` do with it? Then write the code.
+We rewrite `run.c`. `sh_launch` becomes a private `launch` that returns the
+status, and `sh_execute` decides between a builtin and a program:
 
-Compile with:
+```c
+// run.c
+#include <errno.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+#include "shell.h"
+
+static int status_from_wait(int ws) {
+    if (WIFEXITED(ws)) {
+        return WEXITSTATUS(ws);
+    }
+    if (WIFSIGNALED(ws)) {
+        return 128 + WTERMSIG(ws);
+    }
+    return 1;
+}
+
+static int launch(char **argv) {
+    pid_t pid = fork();
+    if (pid < 0) {
+        perror("mysh: fork");
+        return 1;
+    }
+    if (pid == 0) {
+        execvp(argv[0], argv);
+        int err = errno;  // save it: fprintf may change errno
+        fprintf(stderr, "mysh: %s: %s\n", argv[0], strerror(err));
+        _exit(err == ENOENT ? 127 : 126);
+    }
+    int ws;
+    if (waitpid(pid, &ws, 0) < 0) {
+        perror("mysh: waitpid");
+        return 1;
+    }
+    return status_from_wait(ws);
+}
+
+int sh_execute(sh_state *sh, char **argv) {
+    sh_builtin_fn builtin = sh_find_builtin(argv[0]);
+    if (builtin != NULL) {
+        return builtin(sh, argv);
+    }
+    return launch(argv);
+}
+```
+
+Error messages go to `stderr`, not `stdout`. Once we add redirections,
+`ls > out.txt` must still show errors on the screen instead of hiding them in
+the file.
+
+## The main loop
+
+`main` now owns the state. It loops until a builtin sets `should_exit`, and
+exits with the last status. To see statuses while we test, the prompt shows
+the last one when it isn't 0:
+
+```c
+// main.c
+#include <stdio.h>
+#include <stdlib.h>
+
+#include "shell.h"
+
+int main(void) {
+    sh_state sh = {0, 0};
+    char *line = NULL;
+    size_t cap = 0;
+
+    while (!sh.should_exit) {
+        if (sh.last_status != 0) {
+            printf("[%d] ", sh.last_status);
+        }
+        printf("mysh> ");
+        fflush(stdout);
+        if (getline(&line, &cap, stdin) == -1) {
+            break;
+        }
+        char **words = sh_split_line(line);
+        if (words == NULL) {
+            perror("mysh: malloc");
+            break;
+        }
+        if (words[0] != NULL) {
+            sh.last_status = sh_execute(&sh, words);
+        }
+        free(words);
+    }
+    free(line);
+    return sh.last_status;
+}
+```
+
+## Trying it out
 
 ```
-gcc -Wall -Wextra -Werror mysh.c split.c run.c -o mysh
+mysh> cd /tmp
+mysh> pwd
+/tmp
+mysh> cd /nope
+cd: /nope: No such file or directory
+[1] mysh> nosuch
+mysh: nosuch: No such file or directory
+[127] mysh> /etc/passwd
+mysh: /etc/passwd: Permission denied
+[126] mysh> false
+[1] mysh> cd
+mysh> pwd
+/home/you
+mysh> exit 3
+$ echo $?
+3
 ```
 
-### Tests to run
-
-| Input | Expected behaviour |
-|---|---|
-| `cd /tmp⏎` then `pwd⏎` | prints `/tmp` |
-| `cd⏎` then `pwd⏎` | prints your home directory |
-| `cd ..⏎` then `pwd⏎` | prints the parent of the previous directory |
-| `cd nosuchdir⏎` | error message, **shell still running** |
-| `cd /tmp /usr⏎` | error about arguments, directory unchanged |
-| `cd /etc/passwd⏎` | error (not a directory), shell still running |
-| `exit⏎` | shell ends, back in your usual terminal |
-| `exit⏎` then `echo $?` | prints `0` |
-| Ctrl-D | still ends the shell, as before |
-| `ls⏎` after a `cd` | lists the **new** directory |
-| `cdrecord⏎` | treated as an external command (not as `cd`) |
-
-### Leak check
-
-```
-valgrind --leak-check=full ./mysh
-```
-
-Type a few commands, including a failing `cd`, then `exit`. Then do the same run ending with Ctrl-D. Both runs must report `All heap blocks were freed -- no leaks are possible`.
-
-### Prove the theory
-
-Temporarily comment out your `cd` builtin and try `cd /tmp` then `pwd`. You should see the bug from section 1 (with a shell on Linux there may be no `cd` program at all; the error message is also instructive). Restore the builtin afterwards.
-
----
-
-## Check your understanding
-
-1. Why can't `cd` work as an external program? Which property of a process explains it?
-2. After `fork`, the child calls `chdir("/tmp")`. What is the current directory of the parent?
-3. Why does `pwd` print the right directory after your builtin `cd`, even though `pwd` is an external program?
-4. What does `exit` risk leaving behind if the builtin calls `exit(0)` immediately? Which tool shows it?
-5. What is the difference between `strcmp(words[0], "cd")` and `strncmp(words[0], "cd", 2)`, and which input shows it?
-6. `cd` with no argument needs `getenv("HOME")`. What can go wrong with the returned pointer?
-7. For `n` builtins and a line, what is the cost of finding the right builtin with simple comparisons? Does it matter?
-
----
-
-## Related notes
-
-- [03-running-a-program](03-running-a-program.md): `fork` copies the child's state, which is why a child's `chdir` is lost.
-- [02-splitting-a-line](02-splitting-a-line.md): why `words[1]` is `NULL` when there is no argument.
-- [00-setup-and-mental-model](00-setup-and-mental-model.md): the shell as a process that manages other processes.
-- memory & c: freeing `words` and `line` on every exit path.
-
----
-
-## What's next
-
-In **[Lesson 05](05-exit-status-and-errors.md)** you learn how a program tells the shell whether it succeeded: the **exit status**. You read it with `WEXITSTATUS`, store it for `$?`, make `exit 3` return 3, and report errors in a consistent way with `perror`.
+Next section: [Redirections](05-redirections.md)
+[Table of contents](../README.md#contents)

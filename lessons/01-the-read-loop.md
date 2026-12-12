@@ -1,202 +1,103 @@
 # Lesson 01 — The read loop
 
-> ← [Lesson 00](00-setup-and-mental-model.md) · [Course index](../README.md) · [Lesson 02](02-splitting-a-line.md) →
+> ← [Introduction](00-setup-and-mental-model.md) · [Course index](../README.md) · [Splitting a line](02-splitting-a-line.md) →
 
-## Quick resume
 
-The first job of a shell is to **show a prompt, wait for a line of text, and repeat until the user quits**. In C, the safest way to read an entire line of unknown length is `getline()`: it allocates and grows the buffer for you.
+The first job of a shell is to print a prompt, read a line, and do it again
+until the user is done. In this section we write that loop. For now, the shell
+only prints back what you type.
 
-By the end of this lesson your program will echo every line you type, and stop cleanly on Ctrl-D.
+## Where input comes from
 
----
+Every process starts with three open *file descriptors*: small numbers that
+refer to open files or terminals.
 
-## Running example
-
-You type:
-
-```
-ls -l /tmp⏎
-```
-
-What your program must receive is the string `"ls -l /tmp\n"` (the newline is part of it), in a buffer it owns.
-
----
-
-## 1. Where does the text come from?
-
-Every process starts with three open channels, called **file descriptors**:
-
-| Number | Name            | C name   | Usually connected to |
+| Number | Name            | In C     | Usually connected to |
 | ------ | --------------- | -------- | -------------------- |
-| 0      | standard input  | `stdin`  | your keyboard        |
-| 1      | standard output | `stdout` | your screen          |
-| 2      | standard error  | `stderr` | your screen          |
+| 0      | standard input  | `stdin`  | the keyboard         |
+| 1      | standard output | `stdout` | the screen           |
+| 2      | standard error  | `stderr` | the screen           |
 
-When you type, the characters wait in `stdin` until you press Enter. Your program then reads them from there.
+When you type in a terminal, the characters wait in standard input until you
+press Enter. Our shell reads them from `stdin`.
 
-```
- keyboard ──► terminal ──► stdin ──► your program
-                                        │
- screen   ◄── terminal ◄── stdout ◄─────┘
-```
+## Reading a line with `getline`
 
----
-
-## 2. Four ways to read a line
-
-### ① `scanf("%s", buf)`
-- Stops at the first space, so `ls -l /tmp` would be cut into three reads.
-- No protection against a line longer than `buf`.
-- ❌ Not suitable.
-
-### ② `gets(buf)`
-- Cannot know the size of `buf`: **buffer overflow**.
-- Removed from the C standard.
-- ❌ Never use it.
-
-### ③ `fgets(buf, size, stdin)`
-- Safe, but the **size is fixed**. A longer line is cut, and you must handle the rest yourself.
-- Good for small tools, awkward for a shell.
-
-### ④ `getline(&line, &cap, stdin)`
-- Allocates the buffer and **grows it** as needed.
-- Returns the number of characters read, or `-1` on end of input.
-- ✅ Our choice.
-
-| Function      | Any line length | Spaces OK | Safe | Effort |
-| ------------- | --------------- | --------- | ---- | ------ |
-| `scanf("%s")` | ❌               | ❌         | ❌    | ⭐      |
-| `gets`        | ❌               | ✅         | ❌    | ⭐      |
-| `fgets`       | ❌ (fixed)       | ✅         | ✅    | ⭐⭐     |
-| `getline`     | ✅               | ✅         | ✅    | ⭐      |
-
-### Why `getline`
-
-1. A shell line can have any length, and `getline` handles that.
-2. The code is shorter than writing your own growing buffer, so there is less room for bugs.
-3. You still learn the ownership rule: **whatever `getline` allocates, you must `free`**.
-
-### When to change
-
-If you must run on a platform without POSIX (so no `getline`), or if you want to read key by key (arrow keys, history), you will need `read()` and your own buffer. That is a much bigger project.
-
----
-
-## 3. How `getline` works
-
-Its prototype:
+A command line can be any length, so a fixed-size buffer is a bad fit. We use
+`getline`, which allocates the buffer for us and grows it as needed:
 
 ```c
 ssize_t getline(char **lineptr, size_t *n, FILE *stream);
 ```
 
-| Parameter  | Meaning                                                                   |
-| ---------- | ------------------------------------------------------------------------- |
-| `lineptr`  | address of **your** `char *`. `getline` stores the buffer's address there |
-| `n`        | address of **your** `size_t`. It holds the buffer's current capacity      |
-| `stream`   | where to read from: `stdin`                                               |
-| **return** | characters read (including `\n`), or `-1` on EOF or error                 |
+We pass the *addresses* of our buffer pointer and of its capacity, because
+`getline` needs to change them. If we start with `line = NULL` and `cap = 0`,
+`getline` allocates the first buffer itself. On later calls it reuses the
+same buffer, and grows it only if a line doesn't fit.
 
-Two details that confuse many beginners:
+`getline` returns the number of characters read, including the trailing
+`'\n'`, or `-1` at the end of input. The end of input happens when the user
+presses Ctrl-D on an empty line, or when the input is a file or a pipe that
+has no more data.
 
-- You pass **addresses** (`&line`, `&cap`) because `getline` needs to *modify* your variables. A function cannot change a pointer you gave it by value. (Same idea as `t_node **` in linked lists §5.)
-- Start with `line = NULL` and `cap = 0`. `getline` then allocates the first buffer itself.
+The buffer is allocated with `malloc`, so we must `free` it. Since `getline`
+reuses it, we free it once, after the loop, not once per line. Other ways to
+read a line, and why we don't use them, are compared in the
+[appendix](09-appendix.md).
 
-```
- before the first call     after the first call
- line ──► NULL             line ──► [ 'l' 's' ' ' '-' 'l' ... '\n' '\0' ...]
- cap  = 0                  cap  = size of that buffer (not the line length!)
-```
+## The loop
 
-⚠️ `cap` is the **capacity** of the buffer, not the length of the line. The line length is the return value.
+```c
+// main.c
+#include <stdio.h>
+#include <stdlib.h>
 
-💡 On the next call, `getline` **reuses** the same buffer if it is big enough. That is why you do not free it inside the loop.
+int main(void) {
+    char *line = NULL;
+    size_t cap = 0;
 
----
-
-## 4. The shape of the loop
-
-In words, without code:
-
-```
- repeat forever:
-     print the prompt
-     read a line
-     if reading failed (EOF) → leave the loop
-     use the line
- after the loop:
-     release the memory
-```
-
-### What is EOF?
-
-Pressing **Ctrl-D** on an empty line tells the terminal "no more input". `getline` then returns `-1`. It is how a user leaves a shell without typing `exit`.
-
-⚠️ **Ctrl-C is different.** It sends a *signal* that kills your program. Handling it nicely is lesson 08.
-
----
-
-## 5. Two classic pitfalls
-
-### ⚠️ The prompt does not appear
-
-`stdout` is **buffered**: text is kept in memory until a newline or until the buffer fills. Your prompt `"> "` has no newline, so it can stay invisible while the program waits for input.
-
-💡 Look up `fflush(stdout)` and decide where it belongs.
-
-### ⚠️ Memory leaks
-
-`getline` allocates with `malloc` (on the heap, see memory and C). If you never `free` the buffer, a tool like Valgrind reports a leak. Decide **where** the single `free` goes: once per line, or once at the very end? Think about what `getline` does with a buffer that is already allocated.
-
----
-
-## 6. Exercise
-
-Write a program `mysh.c` that:
-
-1. Prints a prompt `"> "`.
-2. Reads a line with `getline`.
-3. Prints the line back exactly as received.
-4. Repeats until Ctrl-D, then exits with status `0`.
-5. Has **no memory leak**.
-
-Compile with:
-
-```
-gcc -Wall -Wextra -Werror mysh.c -o mysh
+    while (1) {
+        printf("mysh> ");
+        fflush(stdout);
+        if (getline(&line, &cap, stdin) == -1) {
+            break;
+        }
+        printf("%s", line);
+    }
+    free(line);
+    return 0;
+}
 ```
 
-### Tests to run
+Why `fflush(stdout)`? When `stdout` is a terminal, the C library keeps output
+in a buffer until it sees a newline. Our prompt has no newline, so without
+`fflush` it could stay in the buffer while the shell waits for input, and you
+would type at an empty screen.
 
-| Input                                 | Expected behaviour                                      |
-| ------------------------------------- | ------------------------------------------------------- |
-| `hello⏎`                              | prints `hello` and a new prompt                         |
-| `⏎` (empty line)                      | prints an empty line and a new prompt                   |
-| `ls -l /tmp⏎`                         | prints `ls -l /tmp`                                     |
-| a line of 5 000 characters (paste it) | printed in full, no crash                               |
-| Ctrl-D                                | the program exits, the prompt does not loop forever     |
-| `echo "hi" \| ./mysh`                 | works with piped input and exits at the end of the data |
-
-### Check for leaks
+## Trying it out
 
 ```
-sudo apt install valgrind
-valgrind --leak-check=full ./mysh
+$ make
+$ ./mysh
+mysh> hello
+hello
+mysh> ls -l /tmp
+ls -l /tmp
+mysh>                <- Ctrl-D here
+$
 ```
 
-Type a few lines, press Ctrl-D, and read the summary. You want `All heap blocks were freed -- no leaks are possible`.
+The shell should also stop on its own when its input runs out:
 
----
+```
+$ printf 'one\ntwo\n' | ./mysh
+mysh> one
+mysh> two
+mysh> $
+```
 
-## Check your understanding
+Notice that `getline` gave us `"ls -l /tmp\n"`, with the newline at the end.
+We'll need to deal with it in the next section.
 
-1. Why do we pass `&line` and `&cap` to `getline` instead of `line` and `cap`?
-2. After reading `"ls -l /tmp⏎"`, what is the last character before the terminating `'\0'`? Why does this matter for the next lesson?
-3. What is the difference between pressing Ctrl-D and Ctrl-C at the prompt?
-4. If you call `getline` 1 000 times and free only once at the end, is it a leak? Why or why not?
-
----
-
-## What's next
-
-In **[Lesson 02](02-splitting-a-line.md)** you turn the string `"ls -l /tmp\n"` into an array of words `["ls", "-l", "/tmp", NULL]`, the format that the system call used to launch programs expects.
+Next section: [Splitting a line](02-splitting-a-line.md)
+[Table of contents](../README.md#contents)

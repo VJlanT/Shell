@@ -1,69 +1,52 @@
-# Build a Shell in C
+# Write a shell in C
 
-> A hands-on course for beginners. You write the shell yourself, one small step at a time. The lessons give you the ideas, the diagrams and the pitfalls, but **never the full solution**.
+A [shell](https://en.wikipedia.org/wiki/Unix_shell) is the program you talk to
+in a terminal. You type `ls -l /tmp`, and it finds the program, starts it,
+waits for it, and asks for the next command. Behind that simple loop are some
+of the most important ideas in Unix: processes, system calls, file
+descriptors and signals.
 
----
+In this tutorial, we write a small shell in C, step by step. It runs
+programs, has the `cd` and `exit` builtins, supports redirections (`<`, `>`,
+`>>`) and pipelines (`a | b | c`), survives Ctrl-C, and understands quotes and
+variables (`"$HOME"`, `'$HOME'`, `$?`). By working through it, you will gain:
 
-## Who is this for?
+- An understanding of what really happens when you run a command
+- Hands-on experience with `fork`, `execvp`, `waitpid`, `pipe`, `dup2` and
+  `sigaction`
+- Practice with C memory management: who allocates, who frees, and when
 
-Anyone who knows the basics of C (variables, functions, pointers, `malloc`/`free`) and wants to understand what really happens when you type `ls -l /tmp` in a terminal.
+C is a good language for this because:
 
-You do **not** need to know anything about processes, system calls or file descriptors. The course introduces each concept before using it.
+- The system calls a shell uses are C functions, so nothing stands between
+  you and the operating system
+- It's the language real shells such as `bash` and `dash` are written in
 
-## How the course works
+This tutorial assumes you know the basics of C: functions, pointers, arrays,
+`malloc` and `free`. You don't need to know anything about processes or
+system calls: each idea is explained before it's used. You need Linux,
+macOS, or WSL on Windows.
 
-- Every lesson starts with a **quick resume** that answers one question.
-- Every lesson uses **one running example**: the command `ls -l /tmp`.
-- Every lesson ends with **an exercise where you write the code**, plus questions to check your understanding.
-- Code snippets in the lessons are short and only illustrate an idea. Writing the actual shell is your job.
+The full implementation is around 600 lines of code. Each section ends with a
+shell you can compile and try. Expect a few hours to work through it all.
 
-## Requirements
+## Contents
 
-| You need | Why |
-|---|---|
-| Linux, macOS, or **WSL** on Windows | The shell relies on `fork()`, which does not exist on native Windows |
-| `gcc` or `cc` | To compile your code |
-| A text editor | Any will do |
+0. [Introduction](lessons/00-setup-and-mental-model.md)
+1. [The read loop](lessons/01-the-read-loop.md)
+2. [Splitting a line](lessons/02-splitting-a-line.md)
+3. [Running a program](lessons/03-running-a-program.md)
+4. [Builtins and exit status](lessons/04-builtins.md)
+5. [Redirections](lessons/05-redirections.md)
+6. [Pipes](lessons/06-pipes.md)
+7. [Signals](lessons/07-signals.md)
+8. [Quotes and variables](lessons/08-quotes-and-variables.md)
+9. [Appendix: other designs, and what to build next](lessons/09-appendix.md)
 
-⚠️ If you are on Windows, install WSL first (`wsl --install` in an administrator terminal) and do all the exercises inside it.
+Lessons 0 to 6 give you a working shell. Lessons 7 and 8 make it pleasant
+to use.
 
-## Lessons
+## Credits
 
-| # | Lesson | You build | Key concept |
-|---|---|---|---|
-| 00 | [Setup & mental model](lessons/00-setup-and-mental-model.md) | a compiled `hello.c` | what a shell, a process and a system call are |
-| 01 | [The read loop](lessons/01-the-read-loop.md) | a prompt that echoes your input | `stdin`, `getline`, dynamic memory |
-| 02 | [Splitting a line](lessons/02-splitting-a-line.md) | `"ls -l /tmp"` → `["ls","-l","/tmp",NULL]` | arrays of pointers, `argv` |
-| 03 | [Running a program](lessons/03-running-a-program.md) | your shell launches `ls` | `fork`, `execvp`, `waitpid` |
-| 04 | [Builtins](lessons/04-builtins.md) | `cd` and `exit` | why `cd` cannot be an external program |
-| 05 | [Exit status & errors](lessons/05-exit-status-and-errors.md) | `$?` and error messages | `status`, `perror`, `WEXITSTATUS` |
-| 06 | [Redirections](lessons/06-redirections.md) | `>`, `>>`, `<` | file descriptors, `open`, `dup2` |
-| 07 | [Pipes](lessons/07-pipes.md) | `ls \| wc -l` | `pipe`, closing fds, two children |
-| 08 | [Signals](lessons/08-signals.md) *(optional)* | Ctrl-C that does not kill your shell | `sigaction` |
-| 09 | [Quotes & variables](lessons/09-quotes-and-variables.md) *(optional)* | `"a b"`, `$HOME` | a real parser |
-
-
-## Conventions
-
-- ⚠️ marks a **pitfall**: something that commonly breaks.
-- 💡 marks a **tip**.
-- Diagrams are plain ASCII so they render everywhere.
-- Complexity is given in Big O when it matters.
-
-## Project layout
-
-```
-Shell/
-├── README.md
-├── Makefile
-├── lessons/
-│   ├── 00-setup-and-mental-model.md
-│   └── ...
-└── src/          (your shell code)
-```
-
-Your own shell code lives **outside** this repository (or in your own fork), so the course stays reusable by everyone.
-
-## License
-
-Choose a license before publishing (for example MIT for the text and code snippets, or CC BY 4.0 for the lessons).
+This tutorial was written by VJlanT. Its structure is inspired by James
+Routley's [Write a hash table in C](https://github.com/jamesroutley/write-a-hash-table).
